@@ -30,7 +30,7 @@ opens a sign-in window (Sign Out doesn't, and a background refresh never does).
 | `npm run build` | Build the distribution bundle |
 | `npm run lint` | Run Raycast's ESLint and Prettier checks |
 | `npm run fix-lint` | Fix what the linter can fix |
-| `npm test` | Run the unit tests in `test/` with `node --test` |
+| `node --test test/*.test.mts` | Run the unit tests. They stay in this repo, so there is no `npm test` script |
 | `npm run publish` | Open or update the pull request in `raycast/extensions` (`ray publish`) |
 | `prepublishOnly` | Stops `npm publish`: the extension goes to the Raycast Store, never to the npm registry |
 
@@ -43,7 +43,7 @@ The extension talks to Cosign's MCP server (`https://api.cosign.co/mcp`), not a 
   request. On a 401 or 404 (an expired token or a dropped session) it reopens the session and
   retries once.
 - `src/lib/api.ts` wraps the MCP tools the commands use (`fetchPerson`, `fetchOrganization`,
-  `fetchFunding`, `fetchJobs`, `fetchInvestments`, `fetchConversations` and so on), with the result
+  `fetchFunding`, `fetchJobs`, `fetchConversations` and so on), with the result
   types in `src/lib/types.ts`.
 - `src/lib/favorites.ts` keeps Favorites in two private Cosign lists, so they show up in the Cosign
   web app too. `src/lib/recents.ts` keeps recent searches in LocalStorage.
@@ -54,7 +54,7 @@ The extension talks to Cosign's MCP server (`https://api.cosign.co/mcp`), not a 
 
 ## Before you open a pull request
 
-- `npm run build`, `npx tsc --noEmit` and `npm run lint` all pass, and so does `npm test`.
+- `npm run build`, `npx tsc --noEmit` and `npm run lint` all pass, and so does `node --test test/*.test.mts`.
 - You tried the change in Raycast, including its error and empty states.
 - `CHANGELOG.md` has a new entry at the top, dated `{PR_MERGE_DATE}`. Raycast fills in the date
   when the pull request merges.

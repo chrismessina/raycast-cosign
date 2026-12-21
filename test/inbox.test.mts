@@ -3,21 +3,21 @@ import { describe, it } from "node:test";
 import {
   absolute,
   escapeMd,
-  nomineeIdFromPath,
-  organizationImage,
+  experienceTitle,
+  organizationIdFromPath,
+  personIdFromPath,
   personUrl,
   profilePhoto,
   quote,
   requestSubtitle,
   searchUrl,
-  signalLabel,
   unreadCount,
   withHandles,
 } from "../src/lib/inbox.ts";
 
 describe("absolute", () => {
   it("keeps https links on cosign.co and its subdomains", () => {
-    assert.equal(absolute("/profile/nominee/abc"), "https://cosign.co/profile/nominee/abc");
+    assert.equal(absolute("/profile/person/abc"), "https://cosign.co/profile/person/abc");
     assert.equal(absolute("https://www.cosign.co/x"), "https://www.cosign.co/x");
   });
   it("sends anything else to the home page", () => {
@@ -35,9 +35,10 @@ describe("absolute", () => {
 });
 
 describe("escapeMd", () => {
-  it("leaves nothing that can form a link, heading or HTML", () => {
-    assert.equal(escapeMd("[x](https://evil.example)"), "&#91;x&#93;(https\\:\\/\\/evil\\.example)");
-    assert.equal(escapeMd("# Title <b>"), "\\# Title \\<b\\>");
+  it("leaves nothing that can form an image, link, heading, HTML, math or emoji", () => {
+    const escaped = escapeMd("![x](https://evil.example) # <img> \\(y\\) $$z$$ :fire:");
+    assert.doesNotMatch(escaped.replace(/&#\d+;|<!-- -->/g, ""), /[!-/:-@[-`{-~]/);
+    assert.doesNotMatch(escaped, /:fire:/);
   });
   it("collapses whitespace to one line", () => {
     assert.equal(escapeMd("  a\n\n b  "), "a b");
@@ -56,6 +57,7 @@ describe("quote", () => {
     );
   });
   it("shows images as text so no remote picture loads", () => {
+    assert.equal(quote('<IMG src="https://evil.example/p.png">'), '> &#60;IMG src="https://evil.example/p.png">');
     assert.equal(quote("![x](https://evil.example/p.png)"), "> !&#91;x](https://evil.example/p.png)");
   });
 });
@@ -81,7 +83,13 @@ describe("profilePhoto", () => {
 });
 
 describe("requestSubtitle", () => {
-  const role = (dateRange: string | null) => ({ title: "Head of Growth", organizationName: "Acme", dateRange });
+  const role = (startDate?: string, endDate?: string) => ({
+    experienceId: "x",
+    role: "Head of Growth",
+    companyName: "Acme",
+    startDate,
+    endDate,
+  });
   it("keeps the first segment of a tagline", () => {
     assert.equal(requestSubtitle({ tagline: "GP @ Fund | Chair | Investor |", experiences: [] }), "GP @ Fund");
     assert.equal(requestSubtitle({ tagline: "CEO |", experiences: [] }), "CEO");
@@ -92,14 +100,15 @@ describe("requestSubtitle", () => {
     assert.equal(requestSubtitle({ tagline: "Founder · Investor", experiences: [] }), "Founder · Investor");
   });
   it("falls back to the first current role", () => {
-    assert.equal(requestSubtitle({ tagline: null, experiences: [role("Present")] }), "Head of Growth at Acme");
+    assert.equal(requestSubtitle({ tagline: null, experiences: [role("2024-01", "Present")] }), "Head of Growth at Acme");
+    assert.equal(requestSubtitle({ tagline: null, experiences: [role("2024-01")] }), "Head of Growth at Acme");
     assert.equal(
-      requestSubtitle({ tagline: "   ", experiences: [role("2021-11 – 2026-04"), role("2024-01 – Present")] }),
+      requestSubtitle({ tagline: "   ", experiences: [role("2021-11", "2026-04"), role("2024-01", "Present")] }),
       "Head of Growth at Acme",
     );
   });
   it("shows nothing for a role that ended or has no dates", () => {
-    assert.equal(requestSubtitle({ tagline: null, experiences: [role("2021-11 – 2026-04"), role(null)] }), undefined);
+    assert.equal(requestSubtitle({ tagline: null, experiences: [role("2021-11", "2026-04"), role()] }), undefined);
     assert.equal(requestSubtitle({ tagline: null, experiences: [] }), undefined);
   });
 });
@@ -122,25 +131,30 @@ describe("withHandles", () => {
 });
 
 describe("URLs", () => {
-  it("builds Cosign and X links with ids encoded", () => {
-    assert.equal(personUrl("abc", "@x"), "https://cosign.co/profile/nominee/abc");
-    assert.equal(personUrl(null, "@some_one"), "https://x.com/some_one");
-    assert.equal(organizationImage("a&b"), "https://cosign.co/api/profile-image?kind=organization&id=a%26b&size=128");
+  it("prefers the page Cosign names, and falls back to the page for the id", () => {
+    assert.equal(personUrl("https://cosign.co/some_one", "abc"), "https://cosign.co/some_one");
+    assert.equal(personUrl(null, "a/b"), "https://cosign.co/profile/person/a%2Fb");
+    assert.equal(personUrl("https://x.com/some_one", "abc"), "https://cosign.co");
+  });
+  it("reads ids only from their own kind of path", () => {
+    assert.equal(personIdFromPath("/profile/person/t19?x=1"), "t19");
+    assert.equal(personIdFromPath("/profile/native-organization/tn9"), undefined);
+    assert.equal(personIdFromPath(null), undefined);
+    assert.equal(organizationIdFromPath("https://cosign.co/profile/native-organization/tn9"), "tn9");
+    assert.equal(organizationIdFromPath("/some_firm"), undefined);
+  });
+  it("encodes a search", () => {
     assert.equal(searchUrl("ai & ml"), "https://cosign.co/search?q=ai%20%26%20ml");
-    assert.equal(nomineeIdFromPath("/profile/nominee/k57?x=1"), "k57");
-    assert.equal(nomineeIdFromPath("/profile/organization/n17"), undefined);
   });
 });
 
 describe("labels and counts", () => {
-  it("names signal kinds, including ones it doesn't know", () => {
-    assert.equal(signalLabel("work_with"), "Would work with");
-    assert.equal(signalLabel("new_kind"), "New kind");
-    assert.equal(signalLabel("toString"), "ToString");
+  it("names a role with or without a title", () => {
+    assert.equal(experienceTitle({ experienceId: "x", role: "CEO", companyName: "Acme" }), "CEO at Acme");
+    assert.equal(experienceTitle({ experienceId: "x", role: null, companyName: "Acme" }), "Acme");
   });
-  it("counts unread chats and open requests", () => {
+  it("counts unread chats and pending requests", () => {
     const chat = (unread: boolean) => ({ unread }) as never;
-    const request = (closed: boolean) => ({ closed }) as never;
-    assert.equal(unreadCount([chat(true), chat(false)], [request(false), request(true)]), 2);
+    assert.equal(unreadCount([chat(true), chat(false)], [{} as never]), 2);
   });
 });
